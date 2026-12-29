@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { elements, type Element } from "@/data/elements";
 import { categoryColors } from "@/data/categoryColors";
+import { EXTRA_FILTERS, matches, groupOf } from "@/data/filters";
 import { Input } from "@/components/ui/input";
 import { Search, Info } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -44,7 +45,7 @@ export default function PeriodicTable() {
 
   const renderCell = (el: Element) => {
     const style = getElementStyle(el.category);
-    const isMuted = (search && !filteredElements.includes(el)) || (selectedCategory && el.category !== selectedCategory);
+    const isMuted = (search && !filteredElements.includes(el)) || (selectedCategory && !matches(selectedCategory, el));
 
     return (
       <div
@@ -102,6 +103,7 @@ export default function PeriodicTable() {
           - Row 9: gap (empty spacer row)
           - Rows 10–11: f-block * / ** labels in col 1, and lanthanide/actinide sub-grids
         */}
+        <p className="text-xs font-semibold text-muted-foreground mb-1">Skupine →  ·  Periode ↓</p>
         <div
           className="min-w-[1060px] w-full grid gap-1.5 mx-auto"
           style={{
@@ -170,7 +172,7 @@ export default function PeriodicTable() {
 
       {/* Category legend */}
       <div className="flex flex-wrap gap-3 justify-center max-w-4xl mx-auto mt-4">
-        {Object.entries(categoryColors).map(([key, value]) => {
+        {Object.entries(categoryColors).filter(([k]) => k !== "unknown").map(([key, value]) => {
           const isActive = selectedCategory === key;
           const isDimmed = selectedCategory && selectedCategory !== key;
           return (
@@ -202,6 +204,20 @@ export default function PeriodicTable() {
           );
         })}
       </div>
+      {EXTRA_FILTERS.map(section => (
+        <div key={section.title} className="max-w-4xl mx-auto mt-6 text-center">
+          <h3 className="text-sm font-semibold text-muted-foreground mb-2">{section.title}</h3>
+          <div className="flex flex-wrap gap-2 justify-center">
+            {section.items.map(([id, label]) => (
+              <button key={id} onClick={() => setSelectedCategory(selectedCategory === id ? null : id)}
+                className={cn("text-xs font-medium text-muted-foreground px-2.5 py-1.5 rounded-full border bg-card shadow-sm transition-all cursor-pointer",
+                  selectedCategory === id ? "scale-105 ring-2 ring-primary" : selectedCategory ? "opacity-40" : "hover:scale-105")}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
 
       {/* Element detail modal — single close button (shadcn default) */}
       <Dialog open={!!selectedElement} onOpenChange={(open) => !open && setSelectedElement(null)}>
@@ -255,7 +271,7 @@ export default function PeriodicTable() {
                         </div>
                         <div className="flex justify-between items-center border-b border-border/50 pb-2">
                           <span className="text-sm text-muted-foreground">Skupina</span>
-                          <span className="font-medium">{selectedElement.group || "-"}</span>
+                          <span className="font-medium">{groupOf(selectedElement)}</span>
                         </div>
                         <div className="flex justify-between items-center border-b border-border/50 pb-2">
                           <span className="text-sm text-muted-foreground">Elektronska konf.</span>

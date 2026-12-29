@@ -119,7 +119,16 @@ export default function Statistics() {
                 <Tooltip
                   cursor={{ fill: "#f3f4f6" }}
                   contentStyle={CHART_STYLE}
-                  formatter={(v: number) => [v, "Broj elemenata"]}
+                  content={({ active, label }) => {
+                    if (!active) return null;
+                    const list = elements.filter(e => (stateLabels[e.state] ?? "Nepoznato") === label);
+                    return (
+                      <div className="max-w-[300px] rounded-lg border bg-card p-3 text-xs shadow-md">
+                        <p className="font-semibold mb-1">{label}: {list.length}</p>
+                        <p className="leading-relaxed">{list.map(e => e.symbol).join(", ")}</p>
+                      </div>
+                    );
+                  }}
                 />
                 <Bar dataKey="count" radius={[6, 6, 0, 0]} name="Broj elemenata">
                   {stateData.map((_, idx) => (

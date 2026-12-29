@@ -40,12 +40,11 @@ export function apply(room: Room, i: 0 | 1, msg: any): string | null {
   }
   if (!me) return "Igrač nije pronađen u sobi.";
   if (msg.action === "place_ships") {
-    const turn = i === 0 ? "p1-place" : "p2-place";
-    if (room.phase !== turn) return null;
+    if (room.phase !== "p1-place" || me.ready) return null;
     if (!validShips(msg.ships)) return "Nevaljano postavljanje brodova.";
     me.ships = msg.ships.map((s: Ship) => ({ ...s, sunk: false, all: s.cells.map(c => c.key) }));
     me.ready = true;
-    room.phase = i === 0 ? "p2-place" : "battle";
+    if (room.players.every(p => p?.ready)) room.phase = "battle";
     room.attacker = 1;
   } else if (msg.action === "fire") {
     const d = 1 - i;

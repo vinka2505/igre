@@ -202,7 +202,7 @@ function Board({ ships, receivedShots, onCellClick, highlightCells, highlightCon
         data-testid={`cell-${key}`}
         onClick={() => !disabled && !shotResult && onCellClick?.(key, el)}
         className={cn(
-          "border rounded-[3px] flex items-center justify-center font-bold transition-all select-none",
+          "relative border rounded-[3px] flex items-center justify-center font-bold transition-all select-none",
           cellSize,
           cellClass,
           !disabled && !shotResult && onCellClick ? "cursor-pointer hover:opacity-80 hover:scale-105" : "",
@@ -212,6 +212,12 @@ function Board({ ships, receivedShots, onCellClick, highlightCells, highlightCon
         title={`${el.nameCroatian} (${el.symbol})`}
       >
         {el.symbol}
+        {shotResult === "sunk" && (() => {
+          const [p, g] = key.split("|").map(Number);
+          const horizontal = [g - 1, g + 1].some(n => receivedMap.get(`${p}|${n}`) === "sunk");
+          const vertical = !horizontal && [p - 1, p + 1].some(n => receivedMap.get(`${n}|${g}`) === "sunk");
+          return <span data-testid="strike" className={cn("absolute bg-slate-900 pointer-events-none", vertical ? "w-[2px] -top-[2px] -bottom-[2px] left-1/2" : "h-[2px] -left-[2px] -right-[2px] top-1/2")} />;
+        })()}
       </div>
     );
   };
@@ -240,6 +246,7 @@ function Board({ ships, receivedShots, onCellClick, highlightCells, highlightCon
         </div>
 
         {/* Right: group header + main table + f-block rows */}
+        <div className="col-span-full text-center text-[9px] font-semibold text-muted-foreground">Skupine →  ·  Periode ↓</div>
         <div className={cn("flex flex-col", gap)}>
           {/* Group number header row */}
           <div className={cn("flex", gap)}>
@@ -296,6 +303,22 @@ interface PlacementState {
   selectedShipType: string | null;
   direction: "horizontal" | "vertical";
   hoverKey: string | null;
+}
+
+function randomFleet(): Ship[] {
+  const keys = Array.from(elementByKey.keys());
+  for (;;) {
+    const ships: Ship[] = [];
+    for (const cfg of SHIPS_CONFIG) {
+      for (let n = 0; n < cfg.count; n++) {
+        for (let attempt = 0; attempt < 500; attempt++) {
+          const cells = getShipCells(keys[Math.floor(Math.random() * keys.length)], cfg.size, Math.random() < 0.5 ? "horizontal" : "vertical");
+          if (cells && !hasConflict(cells, ships)) { ships.push({ type: cfg.type, cells, sunk: false }); break; }
+        }
+      }
+    }
+    if (ships.length === SHIPS_CONFIG.reduce((a, c) => a + c.count, 0)) return ships;
+  }
 }
 
 function ShipPlacement({ onConfirm, playerLabel }: { onConfirm: (ships: Ship[]) => void; playerLabel: string }) {
@@ -465,6 +488,10 @@ function ShipPlacement({ onConfirm, playerLabel }: { onConfirm: (ships: Ship[]) 
         <Button variant="outline" size="sm" onClick={handleReset} disabled={state.ships.length === 0}>
           Resetiraj
         </Button>
+        <Button variant="outline" size="sm" data-testid="auto-place"
+          onClick={() => setState(prev => ({ ...prev, ships: randomFleet(), hoverKey: null }))}>
+          Postavi automatski
+        </Button>
         <Button
           data-testid="confirm-placement"
           disabled={!allPlaced}
@@ -484,41 +511,44 @@ function FireForm({ disabled, shots, onFire }: { disabled: boolean; shots: [stri
   const [row, setRow] = useState("");
   const [col, setCol] = useState("");
   const { toast } = useToast();
-  const fBlock = row === "*" || row === "**";
+  const [choices, setChoices] = useState<[string, Element][]>([]);
 
-  const fire = () => {
-    const n = Number(col);
-    const key = row === "*" ? `6|${56 + n}` : row === "**" ? `7|${88 + n}` : `${row}|${n}`;
-    const el = Number.isInteger(n) && n >= 1 && n <= (fBlock ? 15 : 18) ? elementByKey.get(key) : undefined;
-    if (!el) {
-      toast({ title: "Tu nema elementa", description: "Provjerite periodu i skupinu.", variant: "destructive" });
-      return;
-    }
+  const shoot = (key: string, el: Element) => {
     if (shots.some(s => s[0] === key)) {
       toast({ title: "Već gađano", description: "Na to mjesto ste već pucali.", variant: "destructive" });
       return;
     }
     onFire(key, el);
-    setCol("");
+    setCol(""); setChoices([]);
+  };
+  const fire = () => {
+    const found = Array.from(elementByKey).filter(([, e]) => e.period === Number(row) && (e.group || 3) === Number(col));
+    if (!found.length) toast({ title: "Tu nema elementa", description: "Provjerite periodu i skupinu.", variant: "destructive" });
+    else if (found.length === 1) shoot(...found[0]);
+    else setChoices(found);
   };
 
   return (
     <div className="flex flex-wrap items-end justify-center gap-3 mt-2">
       <label className="text-sm font-medium">
         Perioda
-        <select data-testid="fire-period" value={row} onChange={e => setRow(e.target.value)} className="block h-9 rounded-md border bg-background px-2">
+        <select data-testid="fire-period" value={row} onChange={e => { setRow(e.target.value); setChoices([]); }} className="block h-9 rounded-md border bg-background px-2">
           <option value="">–</option>
           {[1, 2, 3, 4, 5, 6, 7].map(p => <option key={p} value={p}>{p}</option>)}
-          <option value="*">* lantanoidi</option>
-          <option value="**">** aktinoidi</option>
         </select>
       </label>
       <label className="text-sm font-medium">
-        {fBlock ? "Mjesto u redu (1–15)" : "Skupina (1–18)"}
-        <Input data-testid="fire-group" type="number" min={1} max={fBlock ? 15 : 18} value={col} className="w-32"
-          onChange={e => setCol(e.target.value)} onKeyDown={e => e.key === "Enter" && !disabled && fire()} />
+        Skupina (1–18)
+        <Input data-testid="fire-group" type="number" min={1} max={18} value={col} className="w-32"
+          onChange={e => { setCol(e.target.value); setChoices([]); }} onKeyDown={e => e.key === "Enter" && !disabled && fire()} />
       </label>
       <Button data-testid="fire-button" disabled={disabled || !row || !col} onClick={fire}>Gađaj</Button>
+      {choices.length > 0 && !disabled && (
+        <div className="basis-full flex flex-wrap justify-center gap-1">
+          <p className="basis-full text-center text-sm">U 3. skupini ove periode ima 15 elemenata. Odaberite element:</p>
+          {choices.map(([k, e]) => <Button key={k} size="sm" variant="outline" data-testid={`choice-${e.symbol}`} disabled={shots.some(s => s[0] === k)} onClick={() => shoot(k, e)}>{e.symbol}</Button>)}
+        </div>
+      )}
     </div>
   );
 }
@@ -575,6 +605,8 @@ function BattleView({ myShips, opponentShips, myReceivedShots, opponentReceivedS
               ships={visibleOpponentShips}
               receivedShots={opponentReceivedShots}
               showShips={false}
+              onCellClick={isMyTurn ? onFire : undefined}
+              disabled={!isMyTurn}
               compact
             />
           </div>
@@ -1166,9 +1198,6 @@ export default function Battleship() {
 
     if (onlinePhase === "placing") {
       const myId = myPlayerId;
-      const needsToPlace = myId === 1
-        ? serverState?.phase === "p1-place"
-        : serverState?.phase === "p2-place";
       const alreadyPlaced = serverState?.myReady;
 
       if (alreadyPlaced) {
@@ -1182,16 +1211,6 @@ export default function Battleship() {
             {serverState?.opponentConnected === false && (
               <p className="text-amber-600 mt-4 flex items-center gap-2"><WifiOff className="w-4 h-4" /> Protivnik je prekinuo vezu.</p>
             )}
-          </div>
-        );
-      }
-
-      if (!needsToPlace && myId !== null) {
-        return (
-          <div className="container mx-auto py-24 px-4 flex flex-col items-center text-center">
-            <RefreshCcw className="w-16 h-16 text-primary mb-6 animate-spin" />
-            <h2 className="text-2xl font-bold mb-2">Čekajte...</h2>
-            <p className="text-muted-foreground">Protivnik postavlja brodove.</p>
           </div>
         );
       }
